@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book an appointment</title>
+<style>
+  :root { --bg:#f4f8fb; --card:#fff; --ink:#16303f; --muted:#5d7482; --brand:#0f8b8d; --brand-d:#0b6e70; --line:#d9e4ea; --err:#b3261e; --ok:#1b7a3d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:640px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:1.6rem; margin:8px 0 4px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
+  label { display:block; font-weight:600; margin:14px 0 6px; font-size:.92rem; }
+  label:first-child { margin-top:0; }
+  input, select, textarea { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; color:inherit; }
+  input:focus, select:focus, textarea:focus, button:focus-visible { outline:2px solid var(--brand); outline-offset:1px; }
+  textarea { min-height:80px; resize:vertical; }
+  .slots { display:grid; grid-template-columns:repeat(auto-fill, minmax(92px,1fr)); gap:8px; }
+  .slot { padding:10px 0; border:1px solid var(--line); background:#fff; border-radius:8px; cursor:pointer; font:inherit; color:inherit; }
+  .slot:hover { border-color:var(--brand); }
+  .slot[aria-pressed="true"] { background:var(--brand); border-color:var(--brand); color:#fff; }
+  button.primary { width:100%; margin-top:18px; padding:12px; border:0; border-radius:8px; background:var(--brand); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  button.primary:hover:not(:disabled) { background:var(--brand-d); }
+  button.primary:disabled { opacity:.5; cursor:not-allowed; }
+  button.danger { background:var(--err); }
+  .msg { margin-top:12px; font-size:.95rem; }
+  .msg.err { color:var(--err); } .msg.ok { color:var(--ok); }
+  .muted { color:var(--muted); font-size:.92rem; }
+  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:480px){ .row2 { grid-template-columns:1fr; } }
+  dl { margin:0; display:grid; grid-template-columns:110px 1fr; gap:6px 12px; }
+  dt { color:var(--muted); } dd { margin:0; font-weight:600; }
+  .hidden { display:none; }
+  code.link { word-break:break-all; display:block; background:#eef4f7; padding:8px; border-radius:6px; font-size:.85rem; margin-top:6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="clinicName">Book an appointment</h1>
+  <p class="sub">Choose a treatment, dentist and time that suits you.</p>
+
+  <!-- Booking form -->
+  <section id="bookingView">
+    <form id="form" class="card" novalidate>
+      <label for="service">Treatment</label>
+      <select id="service" required><option value="">Loading…</option></select>
+
+      <label for="dentist">Dentist</label>
+      <select id="dentist" required><option value="">Loading…</option></select>
+
+      <label for="date">Date</label>
+      <input id="date" type="date" required>
+
+      <label>Available times <span class="muted" id="tzNote"></span></label>
+      <div id="slots" class="slots" role="group" aria-label="Available times"></div>
+      <p id="slotsMsg" class="muted">Select a treatment, dentist and date to see times.</p>
+
+      <div class="row2">
+        <div><label for="name">Full name</label><input id="name" autocomplete="name" required minlength="2" maxlength="120"></div>
+        <div><label for="phone">Phone</label><input id="phone" type="tel" autocomplete="tel" required minlength="5" maxlength="30"></div>
+      </div>
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="email" required>
+      <label for="notes">Anything we should know? <span class="muted">(optional)</span></label>
+      <textarea id="notes" maxlength="1000"></textarea>
+
+      <button class="primary" id="submit" type="submit" disabled>Book appointment</button>
+      <div id="formMsg" class="msg" role="alert"></div>
+    </form>
+  </section>
+
+  <!-- Confirmation -->
+  <section id="doneView" class="card hidden">
+    <h2 style="margin-top:0">You're booked ✔</h2>
+    <dl id="doneDetails"></dl>
+    <p class="muted" style="margin-top:16px">Save this link if you need to cancel your appointment:</p>
+    <code class="link" id="cancelLink"></code>
+    <button class="primary" id="again" type="button">Book another</button>
+  </section>
+
+  <!-- Manage / cancel -->
+  <section id="manageView" class="card hidden">
+    <h2 style="margin-top:0">Your appointment</h2>
+    <dl id="manageDetails"></dl>
+    <button class="primary danger hidden" id="cancelBtn" type="button">Cancel appointment</button>
+    <div id="manageMsg" class="msg" role="alert"></div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+(() => {
+  const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.APP_CONFIG;
+  const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+  let settings = { timezone: "Asia/Colombo", clinic_name: "Book an appointment", max_days_ahead: 60 };
+  let selectedSlot = null;
+
+  const fmtTime = (iso) => new Intl.DateTimeFormat([], { timeZone: settings.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+  const fmtFull = (iso) => new Intl.DateTimeFormat([], { timeZone: settings.timezone, weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+  const todayInTz = (offsetDays = 0) => {
+    const d = new Date(Date.now() + offsetDays * 86400000);
+    return d.toLocaleDateString("en-CA", { timeZone: settings.timezone }); // YYYY-MM-DD
+  };
+  const show = (id) => { ["bookingView","doneView","manageView"].forEach((v) => $(v).classList.toggle("hidden", v !== id)); };
+  const setMsg = (el, text, kind) => { el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); };
+
+  async function init() {
+    const token = new URLSearchParams(location.search).get("cancel");
+
+    const { data: s } = await sb.from("clinic_settings").select("*").eq("id", 1).maybeSingle();
+    if (s) settings = s;
+    $("clinicName").textContent = settings.clinic_name;
+    document.title = settings.clinic_name + " – Book an appointment";
+
+    if (token) return initManage(token);
+
+    $("tzNote").textContent = "(" + settings.timezone.replace("_", " ") + ")";
+    $("date").min = todayInTz();
+    $("date").max = todayInTz(settings.max_days_ahead);
+    $("date").value = todayInTz();
+
+    const [sv, dn] = await Promise.all([
+      sb.from("services").select("id,name,duration_minutes,price").eq("active", true).order("name"),
+      sb.from("dentists").select("id,name,specialty").eq("active", true).order("name"),
+    ]);
+    if (sv.error || dn.error) return setMsg($("formMsg"), "Could not load clinic data. Please try again later.", "err");
+
+    $("service").innerHTML = '<option value="">Select treatment…</option>' + sv.data.map((x) =>
+      `<option value="${esc(x.id)}">${esc(x.name)} (${x.duration_minutes} min${x.price != null ? ", " + Number(x.price).toFixed(2) : ""})</option>`).join("");
+    $("dentist").innerHTML = '<option value="">Select dentist…</option>' + dn.data.map((x) =>
+      `<option value="${esc(x.id)}">${esc(x.name)}${x.specialty ? " – " + esc(x.specialty) : ""}</option>`).join("");
+
+    ["service", "dentist", "date"].forEach((id) => $(id).addEventListener("change", loadSlots));
+    $("form").addEventListener("submit", submit);
+    $("again").addEventListener("click", () => { history.replaceState(null, "", location.pathname); location.reload(); });
+    show("bookingView");
+  }
+
+  async function loadSlots() {
+    selectedSlot = null;
+    updateSubmit();
+    const box = $("slots");
+    box.innerHTML = "";
+    const p_service = $("service").value, p_dentist = $("dentist").value, p_date = $("date").value;
+    if (!p_service || !p_dentist || !p_date) {
+      return setMsg($("slotsMsg"), "Select a treatment, dentist and date to see times.");
+    }
+    setMsg($("slotsMsg"), "Checking availability…");
+    const { data, error } = await sb.rpc("get_available_slots", { p_dentist, p_service, p_date });
+    if (error) return setMsg($("slotsMsg"), "Could not load times. Please try again.", "err");
+    if (!data.length) return setMsg($("slotsMsg"), "No times available on this day. Try another date or dentist.");
+    setMsg($("slotsMsg"), "");
+    data.forEach((row) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "slot";
+      b.textContent = fmtTime(row.slot_start);
+      b.setAttribute("aria-pressed", "false");
+      b.addEventListener("click", () => {
+        selectedSlot = row.slot_start;
+        box.querySelectorAll(".slot").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+        updateSubmit();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  function updateSubmit() { $("submit").disabled = !selectedSlot; }
+
+  async function submit(e) {
+    e.preventDefault();
+    setMsg($("formMsg"), "");
+    if (!$("form").checkValidity()) { $("form").reportValidity(); return; }
+    if (!selectedSlot) return setMsg($("formMsg"), "Please choose a time.", "err");
+
+    $("submit").disabled = true;
+    $("submit").textContent = "Booking…";
+    const { data, error } = await sb.rpc("book_appointment", {
+      p_dentist: $("dentist").value,
+      p_service: $("service").value,
+      p_start: selectedSlot,
+      p_name: $("name").value,
+      p_email: $("email").value,
+      p_phone: $("phone").value,
+      p_notes: $("notes").value,
+    });
+    $("submit").textContent = "Book appointment";
+
+    if (error) {
+      const m = error.message || "";
+      if (m.includes("slot_taken")) {
+        setMsg($("formMsg"), "Sorry, that time was just taken. Please pick another.", "err");
+        await loadSlots();
+      } else if (m.includes("invalid_details")) {
+        setMsg($("formMsg"), "Please check your name, email and phone number.", "err");
+        updateSubmit();
+      } else {
+        setMsg($("formMsg"), "Something went wrong. Please try again.", "err");
+        updateSubmit();
+      }
+      return;
+    }
+
+    const svc = $("service").selectedOptions[0].textContent;
+    const den = $("dentist").selectedOptions[0].textContent;
+    $("doneDetails").innerHTML =
+      `<dt>When</dt><dd>${esc(fmtFull(data.starts_at))}</dd>` +
+      `<dt>Treatment</dt><dd>${esc(svc)}</dd>` +
+      `<dt>Dentist</dt><dd>${esc(den)}</dd>` +
+      `<dt>Name</dt><dd>${esc($("name").value)}</dd>`;
+    $("cancelLink").textContent = `${location.origin}${location.pathname}?cancel=${data.cancel_token}`;
+    show("doneView");
+  }
+
+  async function initManage(token) {
+    show("manageView");
+    const { data, error } = await sb.rpc("get_appointment_by_token", { p_token: token });
+    if (error || !data) return setMsg($("manageMsg"), "We couldn't find that appointment.", "err");
+    const render = (a) => {
+      $("manageDetails").innerHTML =
+        `<dt>When</dt><dd>${esc(fmtFull(a.starts_at))}</dd>` +
+        `<dt>Treatment</dt><dd>${esc(a.service)}</dd>` +
+        `<dt>Dentist</dt><dd>${esc(a.dentist)}</dd>` +
+        `<dt>Status</dt><dd>${esc(a.status.replace("_", " "))}</dd>`;
+      const cancellable = ["booked", "confirmed"].includes(a.status) && new Date(a.starts_at) > new Date();
+      $("cancelBtn").classList.toggle("hidden", !cancellable);
+    };
+    render(data);
+    $("cancelBtn").addEventListener("click", async () => {
+      if (!confirm("Cancel this appointment?")) return;
+      const { data: ok, error: err } = await sb.rpc("cancel_appointment", { p_token: token });
+      if (err || !ok) return setMsg($("manageMsg"), "Could not cancel. Please call the clinic.", "err");
+      setMsg($("manageMsg"), "Your appointment has been cancelled.", "ok");
+      const fresh = await sb.rpc("get_appointment_by_token", { p_token: token });
+      if (fresh.data) render(fresh.data);
+    });
+  }
+
+  init().catch(() => setMsg($("formMsg"), "Could not connect to the booking service. Check config.js.", "err"));
+})();
+</script>
+</body>
+</html>

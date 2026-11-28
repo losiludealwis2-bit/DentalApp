@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Clinic dashboard</title>
+<style>
+  :root { --bg:#f4f8fb; --card:#fff; --ink:#16303f; --muted:#5d7482; --brand:#0f8b8d; --brand-d:#0b6e70; --line:#d9e4ea; --err:#b3261e; --ok:#1b7a3d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 20px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:1.1rem; margin:0; flex:1; }
+  main { max-width:1000px; margin:0 auto; padding:20px 16px 60px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  nav { display:flex; gap:6px; margin-bottom:16px; }
+  nav button { border:1px solid var(--line); background:#fff; padding:8px 16px; border-radius:8px; cursor:pointer; font:inherit; color:inherit; }
+  nav button[aria-selected="true"] { background:var(--brand); color:#fff; border-color:var(--brand); }
+  input, select { padding:8px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; color:inherit; }
+  input:focus, select:focus, button:focus-visible { outline:2px solid var(--brand); outline-offset:1px; }
+  button.btn { padding:8px 14px; border:0; border-radius:8px; background:var(--brand); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  button.btn:hover { background:var(--brand-d); }
+  button.btn.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:.8rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .tablewrap { overflow-x:auto; }
+  .muted { color:var(--muted); font-size:.9rem; }
+  .msg { margin-top:10px; } .err { color:var(--err); } .ok { color:var(--ok); }
+  .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .hidden { display:none; }
+  .login { max-width:360px; margin:12vh auto; }
+  .login label { display:block; margin:12px 0 4px; font-weight:600; }
+  .login input { width:100%; }
+  .login button { width:100%; margin-top:16px; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:.8rem; background:#eef4f7; }
+  .hours-row { display:grid; grid-template-columns:90px 24px 1fr 1fr; gap:8px; align-items:center; margin:6px 0; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:16px; }
+  .inline-form { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .inline-form input { flex:1; min-width:120px; }
+</style>
+</head>
+<body>
+
+<div id="loginView" class="card login hidden">
+  <h2 style="margin-top:0">Staff sign in</h2>
+  <form id="loginForm">
+    <label for="email">Email</label><input id="email" type="email" autocomplete="username" required>
+    <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
+    <button class="btn" type="submit">Sign in</button>
+    <div id="loginMsg" class="msg err" role="alert"></div>
+  </form>
+</div>
+
+<div id="appView" class="hidden">
+  <header>
+    <h1 id="title">Clinic dashboard</h1>
+    <span class="muted" id="who"></span>
+    <button class="btn ghost" id="logout">Sign out</button>
+  </header>
+  <main>
+    <nav role="tablist">
+      <button role="tab" data-tab="appts" aria-selected="true">Appointments</button>
+      <button role="tab" data-tab="dentists" aria-selected="false">Dentists &amp; hours</button>
+      <button role="tab" data-tab="services" aria-selected="false">Services</button>
+    </nav>
+
+    <!-- Appointments -->
+    <section id="tab-appts">
+      <div class="toolbar">
+        <button class="btn ghost" id="prevDay" aria-label="Previous day">‹</button>
+        <input type="date" id="day">
+        <button class="btn ghost" id="nextDay" aria-label="Next day">›</button>
+        <button class="btn ghost" id="today">Today</button>
+        <select id="statusFilter">
+          <option value="">All statuses</option>
+          <option value="booked">Booked</option><option value="confirmed">Confirmed</option>
+          <option value="completed">Completed</option><option value="cancelled">Cancelled</option><option value="no_show">No-show</option>
+        </select>
+        <span class="muted" id="count"></span>
+      </div>
+      <div class="card tablewrap">
+        <table>
+          <thead><tr><th>Time</th><th>Patient</th><th>Contact</th><th>Treatment</th><th>Dentist</th><th>Status</th></tr></thead>
+          <tbody id="apptRows"></tbody>
+        </table>
+        <p id="apptEmpty" class="muted hidden">No appointments for this day.</p>
+      </div>
+      <div id="apptMsg" class="msg"></div>
+    </section>
+
+    <!-- Dentists -->
+    <section id="tab-dentists" class="hidden">
+      <div class="grid2" id="dentistCards"></div>
+      <div class="card">
+        <strong>Add dentist</strong>
+        <form id="dentistForm" class="inline-form">
+          <input id="dName" placeholder="Name" required>
+          <input id="dSpec" placeholder="Specialty (optional)">
+          <button class="btn" type="submit">Add</button>
+        </form>
+      </div>
+      <div id="dentistMsg" class="msg"></div>
+    </section>
+
+    <!-- Services -->
+    <section id="tab-services" class="hidden">
+      <div class="card tablewrap">
+        <table>
+          <thead><tr><th>Name</th><th>Duration</th><th>Price</th><th>Active</th></tr></thead>
+          <tbody id="serviceRows"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <strong>Add service</strong>
+        <form id="serviceForm" class="inline-form">
+          <input id="sName" placeholder="Name" required>
+          <input id="sDur" type="number" min="5" max="480" step="5" placeholder="Minutes" required style="max-width:110px">
+          <input id="sPrice" type="number" min="0" step="0.01" placeholder="Price" style="max-width:110px">
+          <button class="btn" type="submit">Add</button>
+        </form>
+      </div>
+      <div id="serviceMsg" class="msg"></div>
+    </section>
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+(() => {
+  const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.APP_CONFIG;
+  const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  const setMsg = (id, text, kind) => { const el = $(id); el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); };
+
+  const STATUSES = ["booked", "confirmed", "completed", "cancelled", "no_show"];
+  const WEEKDAYS = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+  let tz = "Asia/Colombo";
+
+  // ---- time helpers (clinic timezone) ----
+  const todayStr = () => new Date().toLocaleDateString("en-CA", { timeZone: tz });
+  function tzOffsetMs(date) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(date).map((x) => [x.type, x.value]));
+    const asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+    return asUTC - Math.floor(date.getTime() / 1000) * 1000;
+  }
+  const zonedMidnight = (dateStr) => { const g = new Date(dateStr + "T00:00:00Z"); return new Date(g.getTime() - tzOffsetMs(g)); };
+  const addDays = (dateStr, n) => { const d = new Date(dateStr + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const fmtTime = (iso) => new Intl.DateTimeFormat([], { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+
+  // ---- auth ----
+  async function boot() {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) return showLogin();
+    const { data: isStaff } = await sb.rpc("is_staff");
+    if (!isStaff) { await sb.auth.signOut(); showLogin("This account is not authorised for the dashboard."); return; }
+    $("who").textContent = session.user.email;
+    const { data: s } = await sb.from("clinic_settings").select("*").eq("id", 1).maybeSingle();
+    if (s) { tz = s.timezone; $("title").textContent = s.clinic_name + " – Dashboard"; }
+    $("loginView").classList.add("hidden");
+    $("appView").classList.remove("hidden");
+    $("day").value = todayStr();
+    loadAppointments();
+  }
+  function showLogin(msg) {
+    $("appView").classList.add("hidden");
+    $("loginView").classList.remove("hidden");
+    $("loginMsg").textContent = msg || "";
+  }
+  $("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const { error } = await sb.auth.signInWithPassword({ email: $("email").value, password: $("password").value });
+    if (error) return ($("loginMsg").textContent = "Invalid email or password.");
+    boot();
+  });
+  $("logout").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
+
+  // ---- tabs ----
+  document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("nav button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+    ["appts", "dentists", "services"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+    if (b.dataset.tab === "dentists") loadDentists();
+    if (b.dataset.tab === "services") loadServices();
+    if (b.dataset.tab === "appts") loadAppointments();
+  }));
+
+  // ---- appointments ----
+  async function loadAppointments() {
+    setMsg("apptMsg", "");
+    const day = $("day").value || todayStr();
+    const from = zonedMidnight(day).toISOString();
+    const to = zonedMidnight(addDays(day, 1)).toISOString();
+    let q = sb.from("appointments")
+      .select("id,starts_at,ends_at,status,patient_name,patient_email,patient_phone,notes,dentists(name),services(name)")
+      .gte("starts_at", from).lt("starts_at", to).order("starts_at");
+    if ($("statusFilter").value) q = q.eq("status", $("statusFilter").value);
+    const { data, error } = await q;
+    if (error) return setMsg("apptMsg", "Could not load appointments: " + error.message, "err");
+    $("count").textContent = data.length + " appointment" + (data.length === 1 ? "" : "s");
+    $("apptEmpty").classList.toggle("hidden", data.length > 0);
+    $("apptRows").innerHTML = data.map((a) => `
+      <tr>
+        <td><strong>${esc(fmtTime(a.starts_at))}</strong><br><span class="muted">to ${esc(fmtTime(a.ends_at))}</span></td>
+        <td>${esc(a.patient_name)}${a.notes ? `<br><span class="muted">${esc(a.notes)}</span>` : ""}</td>
+        <td><a href="tel:${esc(a.patient_phone)}">${esc(a.patient_phone)}</a><br><a href="mailto:${esc(a.patient_email)}">${esc(a.patient_email)}</a></td>
+        <td>${esc(a.services?.name)}</td>
+        <td>${esc(a.dentists?.name)}</td>
+        <td><select data-id="${esc(a.id)}" aria-label="Status">${STATUSES.map((s) => `<option value="${s}"${s === a.status ? " selected" : ""}>${s.replace("_", " ")}</option>`).join("")}</select></td>
+      </tr>`).join("");
+  }
+  $("apptRows").addEventListener("change", async (e) => {
+    const sel = e.target.closest("select[data-id]");
+    if (!sel) return;
+    const { error } = await sb.from("appointments").update({ status: sel.value }).eq("id", sel.dataset.id);
+    if (error) {
+      setMsg("apptMsg", error.message.includes("no_double_booking") ? "That slot is now taken by another booking, so it can't be restored." : "Could not update: " + error.message, "err");
+      loadAppointments();
+    } else setMsg("apptMsg", "Status updated.", "ok");
+  });
+  $("day").addEventListener("change", loadAppointments);
+  $("statusFilter").addEventListener("change", loadAppointments);
+  $("prevDay").addEventListener("click", () => { $("day").value = addDays($("day").value || todayStr(), -1); loadAppointments(); });
+  $("nextDay").addEventListener("click", () => { $("day").value = addDays($("day").value || todayStr(), 1); loadAppointments(); });
+  $("today").addEventListener("click", () => { $("day").value = todayStr(); loadAppointments(); });
+
+  // ---- dentists & hours ----
+  async function loadDentists() {
+    setMsg("dentistMsg", "");
+    const [d, h] = await Promise.all([
+      sb.from("dentists").select("*").order("name"),
+      sb.from("working_hours").select("*").order("start_time"),
+    ]);
+    if (d.error || h.error) return setMsg("dentistMsg", "Could not load dentists.", "err");
+    $("dentistCards").innerHTML = d.data.map((dn) => {
+      const rows = WEEKDAYS.map((name, wd) => {
+        const wh = h.data.find((x) => x.dentist_id === dn.id && x.weekday === wd);
+        return `<div class="hours-row" data-wd="${wd}">
+          <span>${name.slice(0, 3)}</span>
+          <input type="checkbox" ${wh ? "checked" : ""} aria-label="Works ${name}">
+          <input type="time" value="${wh ? wh.start_time.slice(0, 5) : "09:00"}" aria-label="${name} start">
+          <input type="time" value="${wh ? wh.end_time.slice(0, 5) : "17:00"}" aria-label="${name} end">
+        </div>`;
+      }).join("");
+      return `<div class="card" data-dentist="${esc(dn.id)}">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+          <div><strong>${esc(dn.name)}</strong><br><span class="muted">${esc(dn.specialty || "")}</span></div>
+          <label class="muted"><input type="checkbox" class="d-active" ${dn.active ? "checked" : ""}> Active</label>
+        </div>
+        <div style="margin-top:10px">${rows}</div>
+        <button class="btn save-hours" style="margin-top:8px">Save hours</button>
+      </div>`;
+    }).join("") || '<p class="muted">No dentists yet.</p>';
+  }
+  $("dentistCards").addEventListener("change", async (e) => {
+    if (!e.target.classList.contains("d-active")) return;
+    const id = e.target.closest("[data-dentist]").dataset.dentist;
+    const { error } = await sb.from("dentists").update({ active: e.target.checked }).eq("id", id);
+    setMsg("dentistMsg", error ? error.message : "Dentist updated.", error ? "err" : "ok");
+  });
+  $("dentistCards").addEventListener("click", async (e) => {
+    if (!e.target.classList.contains("save-hours")) return;
+    const card = e.target.closest("[data-dentist]");
+    const id = card.dataset.dentist;
+    const rows = [];
+    for (const r of card.querySelectorAll(".hours-row")) {
+      const [on, st, en] = r.querySelectorAll("input");
+      if (!on.checked) continue;
+      if (!st.value || !en.value || en.value <= st.value) return setMsg("dentistMsg", "End time must be after start time.", "err");
+      rows.push({ dentist_id: id, weekday: +r.dataset.wd, start_time: st.value, end_time: en.value });
+    }
+    const del = await sb.from("working_hours").delete().eq("dentist_id", id);
+    if (del.error) return setMsg("dentistMsg", del.error.message, "err");
+    if (rows.length) {
+      const ins = await sb.from("working_hours").insert(rows);
+      if (ins.error) return setMsg("dentistMsg", ins.error.message, "err");
+    }
+    setMsg("dentistMsg", "Hours saved.", "ok");
+  });
+  $("dentistForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const { data, error } = await sb.from("dentists").insert({ name: $("dName").value.trim(), specialty: $("dSpec").value.trim() || null }).select().single();
+    if (error) return setMsg("dentistMsg", error.message, "err");
+    // sensible default: Mon-Fri 09:00-17:00
+    await sb.from("working_hours").insert([1, 2, 3, 4, 5].map((wd) => ({ dentist_id: data.id, weekday: wd, start_time: "09:00", end_time: "17:00" })));
+    e.target.reset();
+    loadDentists();
+  });
+
+  // ---- services ----
+  async function loadServices() {
+    setMsg("serviceMsg", "");
+    const { data, error } = await sb.from("services").select("*").order("name");
+    if (error) return setMsg("serviceMsg", "Could not load services.", "err");
+    $("serviceRows").innerHTML = data.map((s) => `
+      <tr><td>${esc(s.name)}</td><td>${s.duration_minutes} min</td><td>${s.price != null ? Number(s.price).toFixed(2) : "—"}</td>
+      <td><input type="checkbox" data-id="${esc(s.id)}" ${s.active ? "checked" : ""} aria-label="Active"></td></tr>`).join("");
+  }
+  $("serviceRows").addEventListener("change", async (e) => {
+    const cb = e.target.closest("input[data-id]");
+    if (!cb) return;
+    const { error } = await sb.from("services").update({ active: cb.checked }).eq("id", cb.dataset.id);
+    setMsg("serviceMsg", error ? error.message : "Service updated.", error ? "err" : "ok");
+  });
+  $("serviceForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const price = $("sPrice").value;
+    const { error } = await sb.from("services").insert({ name: $("sName").value.trim(), duration_minutes: +$("sDur").value, price: price === "" ? null : +price });
+    if (error) return setMsg("serviceMsg", error.message, "err");
+    e.target.reset();
+    loadServices();
+  });
+
+  boot().catch(() => showLogin("Could not connect. Check config.js."));
+})();
+</script>
+</body>
+</html>
